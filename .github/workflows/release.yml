@@ -1,0 +1,30 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag must match the app version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          ver=$(sed -n 's/^__version__ *= *"\(.*\)"/\1/p' grabbit/__init__.py)
+          echo "tag=$tag app=$ver"
+          [ "$tag" = "$ver" ] || { echo "Tag $tag does not match __version__ $ver"; exit 1; }
+      - name: Syntax check
+        run: python3 -m compileall -q grabbit
+      - name: Build zip
+        run: git archive --format=zip --prefix=grabbit-${GITHUB_REF_NAME#v}/ -o grabbit-${GITHUB_REF_NAME#v}.zip HEAD
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" grabbit-*.zip \
+            --title "Grabbit ${GITHUB_REF_NAME#v}" --generate-notes
