@@ -125,6 +125,8 @@ class CropCommand(QtGui.QUndoCommand):
         self.rect = rect.intersected(scene.base.rect())
         self.old = scene.base
         self.new = scene.base.copy(self.rect)
+        self.old_raw = scene.raw  # the picture under an effect gets cropped along with it
+        self.new_raw = None if scene.raw is None else scene.raw.copy(self.rect)
         self.delta = QPointF(self.rect.topLeft())
 
     def _shift(self, sign):
@@ -132,12 +134,38 @@ class CropCommand(QtGui.QUndoCommand):
             it.moveBy(sign * self.delta.x(), sign * self.delta.y())
 
     def redo(self):
+        self.scene.raw = self.new_raw
         self.scene.set_base(self.new)
         self._shift(-1)
 
     def undo(self):
+        self.scene.raw = self.old_raw
         self.scene.set_base(self.old)
         self._shift(+1)
+
+
+class EffectCommand(QtGui.QUndoCommand):
+    """Swap the picture for a retro version of it (or back). Effects never stack: each starts from the original."""
+
+    def __init__(self, scene, preset):
+        super().__init__("Effect")
+        self.scene = scene
+        self.old, self.old_raw = scene.base, scene.raw
+        original = scene.base if scene.raw is None else scene.raw
+        if preset:
+            from .effects.qimage import apply_to_image  # needs NumPy, so only loaded when used
+
+            self.new, self.new_raw = apply_to_image(original, preset), original
+        else:
+            self.new, self.new_raw = original, None
+
+    def redo(self):
+        self.scene.raw = self.new_raw
+        self.scene.set_base(self.new)
+
+    def undo(self):
+        self.scene.raw = self.old_raw
+        self.scene.set_base(self.old)
 
 
 # ============================================================ items
@@ -701,6 +729,7 @@ class Scene(QtWidgets.QGraphicsScene):
         self.tool = "select"
         self.bg = None
         self.base = image
+        self.raw = None  # the untouched picture, while an effect is on
         self._draft = None
         self._start = QPointF()
         self._snap = {}
@@ -1106,6 +1135,8 @@ class EditorWindow(QtWidgets.QMainWindow):
         tb.addAction(self.canvas.undo.createUndoAction(self, "Undo"))
         tb.addAction(self.canvas.undo.createRedoAction(self, "Redo"))
         tb.addSeparator()
+        tb.addWidget(self._effects_button())
+        tb.addSeparator()
 
         for hex_color in PALETTE:
             b = QtWidgets.QToolButton()
@@ -1180,6 +1211,33 @@ class EditorWindow(QtWidgets.QMainWindow):
             act.setToolTip(tip)
             act.triggered.connect(lambda _checked=False, f=fn: f())
             tb.addAction(act)
+
+    def _effects_button(self):
+        b = QtWidgets.QToolButton()
+        b.setText("✨ Effects")
+        b.setToolTip("Turn the picture retro. Your arrows and text stay on top.")
+        b.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QtWidgets.QMenu(b)
+        for label, preset in (
+            ("Original", None),
+            ("Green monitor", "green"),
+            ("Amber monitor", "amber"),
+            ("Adventure (16 colors)", "adventure"),
+        ):
+            act = menu.addAction(label)
+            act.triggered.connect(lambda _checked=False, p=preset: self.set_effect(p))
+        b.setMenu(menu)
+        return b
+
+    def set_effect(self, preset):
+        if preset is None and self.canvas.raw is None:
+            return
+        try:
+            command = EffectCommand(self.canvas, preset)
+        except ImportError:
+            QtWidgets.QMessageBox.warning(self, "Grabbit", "Effects need NumPy:\n\nsudo apt install python3-numpy")
+            return
+        self.canvas.undo.push(command)
 
     def _spin(self, tb, label, lo, hi, value, key):
         tb.addWidget(QtWidgets.QLabel(f" {label} "))
