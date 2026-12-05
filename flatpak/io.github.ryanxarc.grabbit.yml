@@ -1,0 +1,33 @@
+id: io.github.ryanxarc.grabbit
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+base: io.qt.PySide.BaseApp   # brings PySide6 and NumPy; ffmpeg comes with the runtime
+base-version: '6.10'
+command: grabbit
+build-options:
+  env:
+    - BASEAPP_REMOVE_WEBENGINE=1
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+finish-args:
+  - --share=ipc
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=home                          # the library lives in ~/grabbit
+  - --talk-name=org.kde.StatusNotifierWatcher  # tray icon
+modules:
+  - name: grabbit
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/grabbit /app/bin
+      - cp -r bin grabbit LICENSE /app/share/grabbit/
+      - chmod +x /app/share/grabbit/bin/grabbit
+      - ln -s /app/share/grabbit/bin/grabbit /app/bin/grabbit
+      - install -Dm644 flatpak/io.github.ryanxarc.grabbit.desktop /app/share/applications/io.github.ryanxarc.grabbit.desktop
+      - install -Dm644 flatpak/io.github.ryanxarc.grabbit.svg /app/share/icons/hicolor/scalable/apps/io.github.ryanxarc.grabbit.svg
+    sources:
+      - type: dir
+        path: ..
+        skip: [.git]

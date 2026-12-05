@@ -4,6 +4,9 @@ import os
 from .qt import QtCore, QtNetwork, Signal
 
 NAME = f"grabbit-{os.getuid()}"
+if os.environ.get("FLATPAK_ID"):
+    # each `flatpak run` gets its own /tmp, so the socket goes in the folder all of them share
+    NAME = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "app", os.environ["FLATPAK_ID"], NAME)
 
 
 def send(commands, timeout=800):
