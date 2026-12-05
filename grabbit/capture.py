@@ -4,6 +4,7 @@ Freezes the screen, lets you drag a box, and hands back the pixels. In image mod
 happens the moment you let go of the mouse. In video mode the box stays adjustable (drag to move,
 drag edges to resize) until you hit Record / Enter.
 """
+from . import backends
 from .qt import QtCore, QtGui, QtWidgets, Qt, Signal
 
 GRAB = 8  # px reach of the edge/corner handles
@@ -30,7 +31,7 @@ class RegionSelector(QtWidgets.QWidget):
         super().__init__()
         self.mode = mode
         self.target = screen
-        self.shot = screen.grabWindow(0)  # grab BEFORE we show ourselves
+        self.shot = backends.current().grab_screen(screen)  # grab BEFORE we show ourselves
         geo = screen.geometry()
         self.dpr = self.shot.width() / max(1, geo.width())
         self.sel = QtCore.QRect()
