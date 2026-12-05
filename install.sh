@@ -6,6 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 need=()
 if ! python3 -c "import PySide6" 2>/dev/null && ! python3 -c "import PyQt6" 2>/dev/null; then need+=(python3-pyqt6); fi
 command -v ffmpeg >/dev/null || need+=(ffmpeg)
+python3 -c "import numpy" 2>/dev/null || need+=(python3-numpy)
 command -v xprop  >/dev/null || need+=(x11-utils)
 command -v pactl  >/dev/null || need+=(pulseaudio-utils)
 

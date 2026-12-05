@@ -4,12 +4,15 @@
 Each element is drawn with Qt into a transparent PNG and laid over the video with ffmpeg's overlay filter.
 """
 import html
+import json
 import os
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 
 from . import config
+from .lookpanel import LookPanel
 from .icons import app_icon
 from .libraryui import probe_video
 from .qt import QtCore, QtGui, QtWidgets, Qt, Signal
@@ -383,6 +386,10 @@ class VideoEditor(QtWidgets.QWidget):
         self._exporting = False
         self._tmp = []
         self._cancelled = False
+        self.fx = None  # retro effect settings, or None
+        self.fx_fps = 0  # frame rate that goes with it; 0 = smooth
+        self._stage2 = None  # arguments of the effect pass that follows the normal export
+        self._play_fps = PLAY_FPS
         self._build_ui()
         if not self.has_audio:
             self.status.setText("This video has no sound of its own; added sounds will play over silence.")
@@ -458,6 +465,11 @@ class VideoEditor(QtWidgets.QWidget):
         scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         scroll.setWidget(side_w)
         root.addWidget(scroll)
+
+        # ---- retro effects
+        self.looks = LookPanel(video=True)
+        self.looks.changed.connect(self._fx_changed)
+        side.addWidget(self.looks)
 
         # ---- element list
         box = QtWidgets.QGroupBox("Elements on the video")
@@ -645,6 +657,21 @@ class VideoEditor(QtWidgets.QWidget):
         side.addWidget(out)
         side.addStretch(1)
         self._update_labels()
+
+    # ------------------------------------------------------------ retro effect
+    def _fx_changed(self, fx, fps):
+        if fx:
+            try:
+                from .effects import apply  # noqa: F401  (checks NumPy is there)
+            except ImportError:
+                self.looks.load(None)
+                self._warn("Effects need NumPy:\n\nsudo apt install python3-numpy")
+                return
+        before = self.fx_fps if self.fx else 0
+        self.fx, self.fx_fps = fx, fps
+        if self._play is not None and (fps if fx else 0) != before:
+            self._stop_play()
+        self._redraw()
 
     # ------------------------------------------------------------ elements
     def _canvas_h(self):
@@ -1080,13 +1107,14 @@ class VideoEditor(QtWidgets.QWidget):
         ph = max(2, int(round(pw * self.h / self.w)) // 2 * 2)
         self._pw, self._ph = pw, ph
         self._play_t0, self._play_n = t0, 0
+        self._play_fps = (self.fx is not None and self.fx_fps) or PLAY_FPS
         self._play_buf = bytearray()
         p = QtCore.QProcess(self)
         self._play = p
         p.readyReadStandardOutput.connect(self._play_data)
         p.finished.connect(lambda _c, _s, pr=p: self._play_finished(pr))
         p.start("ffmpeg", ["-v", "error", "-re", "-ss", f"{t0:.3f}", "-i", self.path, "-an",
-                           "-vf", f"fps={PLAY_FPS},scale={pw}:{ph}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+                           "-vf", f"fps={self._play_fps},scale={pw}:{ph}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         self.play_btn.setText("⏸  Pause")
 
     def _audio_finished(self, proc, code):
@@ -1128,7 +1156,7 @@ class VideoEditor(QtWidgets.QWidget):
             self._play_n += 1
         if last is not None:
             self._frame = QtGui.QImage(last, self._pw, self._ph, self._pw * 3, QtGui.QImage.Format.Format_RGB888).copy()
-            self._frame_t = min(self.dur, self._play_t0 + self._play_n / float(PLAY_FPS))
+            self._frame_t = min(self.dur, self._play_t0 + self._play_n / float(self._play_fps))
             if self.trim_b and self._frame_t >= self.trim_b:
                 self._stop_play()
                 return
@@ -1174,6 +1202,12 @@ class VideoEditor(QtWidgets.QWidget):
                 continue
             small = img.scaledToWidth(max(1, int(round(img.width() * f))), Qt.TransformationMode.SmoothTransformation)
             p.drawImage(int(round(it.x * f)), int(round(it.y * f)), small)
+        if self.fx is not None:
+            from .effects.qimage import apply_to_image
+
+            p.end()
+            out = apply_to_image(out, self.fx)
+            p = QtGui.QPainter(out)
         if self.sel is not None and id(self.sel) in self._img:
             img = self._img[id(self.sel)]
             pen = QtGui.QPen(QtGui.QColor("#33aaff"), max(2.0, fr.width() / 400.0), Qt.PenStyle.DashLine)
@@ -1216,9 +1250,20 @@ class VideoEditor(QtWidgets.QWidget):
             img.save(png, "PNG")
             self._tmp.append(png)
             overlays.append((png, it.x, it.y, it.timed, it.start, it.end))
+        first, first_fmt, quality, out_height = dst, fmt, config.get("video_quality"), self.res.currentData()
+        self._stage2 = None
+        if self.fx is not None:  # normal edit into a temporary file, then the effect over that
+            first_fmt = "mp4" if fmt == "gif" else fmt
+            fd, first = tempfile.mkstemp(prefix="grabbit_fx_", suffix="." + first_fmt)
+            os.close(fd)
+            self._tmp.append(first)
+            self._stage2 = ["-m", "grabbit.effects.video", first, dst, "--settings", json.dumps(self.fx),
+                            "--fps", str(self.fx_fps), "--height", str(out_height),
+                            "--gif-width", str(config.get("gif_width"))]
+            quality, out_height = "high", 0
         args = build_edit_args(
-            self.path, dst, self.w, self.h, container=fmt, quality=config.get("video_quality"),
-            out_height=self.res.currentData(), trim_start=self.trim_a, trim_end=self.trim_b,
+            self.path, first, self.w, self.h, container=first_fmt, quality=quality,
+            out_height=out_height, trim_start=self.trim_a, trim_end=self.trim_b,
             overlays=overlays, strip=self.strip.value(), gif_fps=config.get("gif_fps"),
             gif_width=config.get("gif_width"),
             sounds=[(sd.path, sd.start, sd.volume, sd.loop) for sd in self.sounds],
@@ -1235,24 +1280,36 @@ class VideoEditor(QtWidgets.QWidget):
         self.progress.setValue(0)
         self.progress.show()
         self.status.setText("Exporting…")
+        self._run_export("ffmpeg", args)
+
+    def _run_export(self, program, args):
         p = QtCore.QProcess(self)
+        if program != "ffmpeg":
+            env = QtCore.QProcessEnvironment.systemEnvironment()
+            env.insert("PYTHONPATH", os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+            p.setProcessEnvironment(env)
         self._export = p
         p.readyReadStandardOutput.connect(self._on_progress)
         p.readyReadStandardError.connect(lambda: setattr(self, "_err", self._err + bytes(p.readAllStandardError()).decode(errors="replace")))
         p.finished.connect(self._export_done)
-        p.start("ffmpeg", args)
+        p.start(program, args)
 
     def _on_progress(self):
         self._buf += bytes(self._export.readAllStandardOutput()).decode(errors="replace")
         lines = self._buf.split("\n")
         self._buf = lines.pop()
         for ln in lines:
-            if ln.startswith("out_time_us=") or ln.startswith("out_time_ms="):
+            if ln.startswith(("out_time_us=", "out_time_ms=", "effect_time_us=")):
                 try:
                     sec = int(ln.split("=")[1]) / 1e6
                 except ValueError:
                     continue
-                self.progress.setValue(int(min(1.0, sec / self._span) * 1000))
+                done = min(1.0, sec / self._span)
+                if ln.startswith("effect_"):
+                    done = 0.4 + 0.6 * done
+                elif self._stage2:
+                    done *= 0.4
+                self.progress.setValue(int(done * 1000))
 
     def _cancel_export(self):
         if self._export is not None:
@@ -1260,6 +1317,13 @@ class VideoEditor(QtWidgets.QWidget):
             self._export.kill()
 
     def _export_done(self, code, _status):
+        if self._stage2 and code == 0 and not self._cancelled:
+            args, self._stage2 = self._stage2, None
+            self.status.setText("Adding the effect…")
+            self._buf = ""
+            self._run_export(sys.executable, args)
+            return
+        self._stage2 = None
         cancelled, self._cancelled = self._cancelled, False
         self._exporting = False
         self.go.setEnabled(True)

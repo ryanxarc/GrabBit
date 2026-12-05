@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 
+from . import backends
 from .qt import QtCore, Signal
 
 FPS = 30
@@ -55,25 +56,13 @@ def pulse_sources(system_audio=False, microphone=False):
     return sources
 
 
-def x11_display():
-    display = os.environ.get("DISPLAY", ":0")
-    if "." not in display.split(":")[-1]:
-        display += ".0"
-    return display
-
-
 def build_ffmpeg_args(x, y, w, h, out_path, fps=FPS, audio_sources=(), cursor=True, display=None,
                       container="mp4", quality="medium", height=0):
-    """ffmpeg arguments to record a region of the X11 desktop (physical pixels)."""
+    """ffmpeg arguments to record a region of the desktop (physical pixels)."""
     w -= w % 2  # libx264 + yuv420p needs even dimensions
     h -= h % 2
-    display = display or x11_display()
-    args = [
-        "-y", "-hide_banner", "-loglevel", "error",
-        "-thread_queue_size", "512", "-f", "x11grab", "-framerate", str(fps),
-        "-draw_mouse", "1" if cursor else "0",
-        "-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}",
-    ]
+    extra = {"display": display} if display else {}
+    args = ["-y", "-hide_banner", "-loglevel", "error", *backends.current().video_input(x, y, w, h, fps, cursor, **extra)]
     for src in audio_sources:
         args += ["-thread_queue_size", "512", "-f", "pulse", "-i", src]
     if len(audio_sources) == 2:

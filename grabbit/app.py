@@ -2,7 +2,7 @@
 import os
 import shutil
 
-from . import config, ipc
+from . import backends, config, ipc
 from .capture import RegionSelector
 from .editor import EditorWindow
 from .icons import app_icon
@@ -157,7 +157,7 @@ class Controller(QtCore.QObject):
         self.ipc = ipc.Server(self)
         self.ipc.command.connect(self.handle)
 
-        if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
+        if not backends.current().SUPPORTED:
             QtCore.QTimer.singleShot(600, self._wayland_warning)
 
     # ------------------------------------------------------------ plumbing

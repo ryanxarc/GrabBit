@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Grabbit (Flatpak)
+Comment=Screenshot, annotate and screen-record
+Exec=grabbit
+Icon=io.github.ryanxarc.grabbit
+Terminal=false
+Categories=Graphics;Utility;

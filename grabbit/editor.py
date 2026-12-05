@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from . import __version__
 from . import config
 from .icons import app_icon, tool_icon
+from .lookpanel import LookPanel
 from .qt import QtCore, QtGui, QtWidgets, Qt, Signal
 
 QPointF = QtCore.QPointF
@@ -125,6 +126,8 @@ class CropCommand(QtGui.QUndoCommand):
         self.rect = rect.intersected(scene.base.rect())
         self.old = scene.base
         self.new = scene.base.copy(self.rect)
+        self.old_raw = scene.raw  # the picture under an effect gets cropped along with it
+        self.new_raw = None if scene.raw is None else scene.raw.copy(self.rect)
         self.delta = QPointF(self.rect.topLeft())
 
     def _shift(self, sign):
@@ -132,12 +135,50 @@ class CropCommand(QtGui.QUndoCommand):
             it.moveBy(sign * self.delta.x(), sign * self.delta.y())
 
     def redo(self):
+        self.scene.raw = self.new_raw
         self.scene.set_base(self.new)
         self._shift(-1)
 
     def undo(self):
+        self.scene.raw = self.old_raw
         self.scene.set_base(self.old)
         self._shift(+1)
+
+
+class EffectCommand(QtGui.QUndoCommand):
+    """Swap the picture for a retro version of it (or back). Effects never stack: each starts from the original."""
+
+    def __init__(self, scene, effect):
+        super().__init__("Effect")
+        self.scene = scene
+        self.old, self.old_raw, self.old_fx = scene.base, scene.raw, scene.fx
+        original = scene.base if scene.raw is None else scene.raw
+        if effect:
+            from .effects import settings  # needs NumPy, so only loaded when used
+            from .effects.qimage import apply_to_image
+
+            self.new_fx = settings(effect)
+            self.new, self.new_raw = apply_to_image(original, self.new_fx), original
+        else:
+            self.new, self.new_raw, self.new_fx = original, None, None
+
+    def id(self):
+        return 7001
+
+    def mergeWith(self, other):
+        # a run of slider tweaks undoes in one step
+        if self.new_fx is None or other.new_fx is None:
+            return False
+        self.new, self.new_raw, self.new_fx = other.new, other.new_raw, other.new_fx
+        return True
+
+    def redo(self):
+        self.scene.fx, self.scene.raw = self.new_fx, self.new_raw
+        self.scene.set_base(self.new)
+
+    def undo(self):
+        self.scene.fx, self.scene.raw = self.old_fx, self.old_raw
+        self.scene.set_base(self.old)
 
 
 # ============================================================ items
@@ -701,6 +742,8 @@ class Scene(QtWidgets.QGraphicsScene):
         self.tool = "select"
         self.bg = None
         self.base = image
+        self.raw = None  # the untouched picture, while an effect is on
+        self.fx = None  # and that effect's settings
         self._draft = None
         self._start = QPointF()
         self._snap = {}
@@ -1106,6 +1149,8 @@ class EditorWindow(QtWidgets.QMainWindow):
         tb.addAction(self.canvas.undo.createUndoAction(self, "Undo"))
         tb.addAction(self.canvas.undo.createRedoAction(self, "Redo"))
         tb.addSeparator()
+        tb.addWidget(self._effects_button())
+        tb.addSeparator()
 
         for hex_color in PALETTE:
             b = QtWidgets.QToolButton()
@@ -1180,6 +1225,60 @@ class EditorWindow(QtWidgets.QMainWindow):
             act.setToolTip(tip)
             act.triggered.connect(lambda _checked=False, f=fn: f())
             tb.addAction(act)
+
+    def _effects_button(self):
+        b = QtWidgets.QToolButton()
+        b.setText("✨ Effects")
+        b.setToolTip("Show or hide the retro effects panel. Your arrows and text stay on top.")
+        b.setCheckable(True)
+        b.toggled.connect(self._show_effects)
+        self.fx_dock = None
+        self.canvas.base_changed.connect(self._sync_effect_panel)
+        return b
+
+    def _show_effects(self, on):
+        if self.fx_dock is None:
+            if not on:
+                return
+            self.fx_panel = LookPanel()
+            self.fx_pending = None
+            # wait for a slider to settle a moment, so dragging stays smooth
+            self.fx_timer = QtCore.QTimer(self)
+            self.fx_timer.setSingleShot(True)
+            self.fx_timer.setInterval(80)
+            self.fx_timer.timeout.connect(lambda: self.set_effect(self.fx_pending))
+            self.fx_panel.changed.connect(self._queue_effect)
+            scroll = QtWidgets.QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+            scroll.setMinimumWidth(300)
+            scroll.setWidget(self.fx_panel)
+            self.fx_dock = QtWidgets.QDockWidget("Effects", self)
+            self.fx_dock.setFeatures(QtWidgets.QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+            self.fx_dock.setWidget(scroll)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.fx_dock)
+            self.fx_panel.load(self.canvas.fx)
+        self.fx_dock.setVisible(on)
+
+    def _sync_effect_panel(self):
+        """After undo or redo, make the panel show what the picture shows."""
+        if self.fx_dock is not None and self.fx_panel.fx != self.canvas.fx and not self.fx_timer.isActive():
+            self.fx_panel.load(self.canvas.fx)
+
+    def _queue_effect(self, fx, _fps):
+        self.fx_pending = fx
+        self.fx_timer.start()
+
+    def set_effect(self, preset):
+        if preset is None and self.canvas.raw is None:
+            return
+        try:
+            command = EffectCommand(self.canvas, preset)
+        except ImportError:
+            QtWidgets.QMessageBox.warning(self, "Grabbit", "Effects need NumPy:\n\nsudo apt install python3-numpy")
+            self.fx_panel.load(self.canvas.fx)
+            return
+        self.canvas.undo.push(command)
 
     def _spin(self, tb, label, lo, hi, value, key):
         tb.addWidget(QtWidgets.QLabel(f" {label} "))

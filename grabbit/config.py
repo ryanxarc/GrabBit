@@ -27,7 +27,7 @@ DEFAULTS = {
     "system_audio": False,
     "microphone": False,
     "cursor": True,
-    "stay_in_tray": False,  # keep running in the tray when every window is closed
+    "stay_in_tray": True,  # keep running in the tray when every window is closed
 }
 
 
@@ -100,6 +100,9 @@ def new_path(kind, ext=None, suffix=""):
 
 # ---------------------------------------------------------------- start at login
 def autostart_path():
+    app_id = os.environ.get("FLATPAK_ID")
+    if app_id:  # the desktop reads the real ~/.config, not the sandbox's private one
+        return Path.home() / ".config" / "autostart" / f"{app_id}.desktop"
     base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
     return base / "autostart" / "grabbit.desktop"
 
@@ -118,9 +121,11 @@ def set_autostart(on):
             pass
         return
     launcher = Path(__file__).resolve().parent.parent / "bin" / "grabbit"
+    app_id = os.environ.get("FLATPAK_ID")
+    start = f"flatpak run {app_id}" if app_id else f'"{launcher}"'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "[Desktop Entry]\nType=Application\nName=Grabbit\nComment=Screenshot, annotate and screen-record\n"
-        f'Exec="{launcher}" --tray\nIcon=camera-photo\nTerminal=false\n'
+        f'Exec={start} --tray\nIcon=camera-photo\nTerminal=false\n'
         "X-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=4\n"
     )
