@@ -1,26 +1,50 @@
 # Grabbit
 
-Snagit-style screenshots, annotation and screen recording for Linux (X11 / Linux Mint Cinnamon).
+Snagit-style screenshots, annotation, screen recording and retro video effects for Linux (X11).
 
 ## About
 
 When I left Windows I had to leave Snagit behind, and I couldn't find anything on Linux that did the same job in one place.
 Grabbit is my answer: region screenshots, an easy annotation editor, screen recording, a library of everything you've
-captured, and a simple video editor. It isn't super high-tech. It does the main things and makes them easier.
+captured, a simple video editor, and retro effects for pictures and video. It isn't super high-tech. It does the main things and makes them easier.
 
 It can live in the system tray and start when you log in. **It runs on Linux with X11** (tested on Linux Mint Cinnamon only);
-it is not a Windows or macOS app. Planned: a smoother, timeline-style video editor and animated arrows for how-to videos.
+it is not a Windows or macOS app. **Screen capture and recording don't work on Wayland yet** (the default on Fedora and
+recent Ubuntu). Planned: Wayland support, ASCII and CGA looks, a smoother timeline-style video editor and animated arrows
+for how-to videos.
 
-**📘 Full illustrated guide: [docs/Grabbit-Guide.pdf](docs/Grabbit-Guide.pdf)** — install, every tool, recording, the library and the video editor.
+**📘 Illustrated guide: [docs/Grabbit-Guide.pdf](docs/Grabbit-Guide.pdf)** — install, tools, recording, the library and the video editor (written before the retro effects).
 
 ![Library tree](docs/screenshots/library-tree.png) ![Video editor sounds](docs/screenshots/video-sounds-export.png)
 
 ## Run it
 
-    git clone https://github.com/ryanxarc/grabbit.git
-    cd grabbit
+On Linux Mint or Ubuntu:
+
+    sudo apt install -y git
+    git clone https://github.com/ryanxarc/GrabBit.git ~/grabbit/app
+    cd ~/grabbit/app
     ./install.sh        # offers to install what's missing, adds `grabbit` to your PATH and app menu
     grabbit             # opens the little control window
+
+### Or as a Flatpak (first draft, tested on Linux Mint)
+
+    ./flatpak/build.sh                      # needs flatpak; the first build downloads a lot
+    flatpak run io.github.ryanxarc.grabbit
+
+The Flatpak uses the same `~/grabbit` library but keeps its own settings. It has the same X11 limit.
+
+## Retro effects
+
+Presets: Green monitor, Amber monitor, Amber 8-bit game, Adventure (16 colors), Red bars and Green bars. Tweak detail,
+outline, shadows, bar rows and colors, or the monitor tint, then **Save as mine…** to keep your own (stored in
+`~/grabbit/library.db`).
+
+* **Pictures:** press **✨ Effects** in the image editor. Your arrows and text stay on top, and Undo brings the original back.
+* **Video:** pick a preset at the top right of the video editor, choose a frame rate for that old-game jerk, preview, and
+  export. The sound is kept. Text boxes and logos get the effect too.
+
+Effects need NumPy (`install.sh` offers it; the Flatpak includes it).
 
 ## Keyboard shortcuts (the good part)
 
@@ -55,9 +79,9 @@ video shortcut again. Afterwards: play, open the folder, or make a GIF.
 
 ## Living in the tray
 
+Closing the windows leaves Grabbit in the tray (you can turn that off in Settings).
 Settings → General → *Start Grabbit when I log in* adds a login entry (`grabbit --tray`) that waits quietly in the tray.
-Left-click the icon for the control window, right-click for the menu. *Keep Grabbit in the tray when I close its windows*
-makes it stay resident instead of quitting.
+Left-click the icon for the control window, right-click for the menu.
 
 ## Settings (⚙ in the launcher, tray menu, or `--settings`)
 
@@ -72,7 +96,7 @@ start/end, add sound effects or background tracks (mp3, wav, ogg…) on the time
 
 ## Files
 
-`~/grabbit/app` the code, `~/grabbit/library` your files, `~/grabbit/library.db` tags and app names,
+`~/grabbit/app` the code, `~/grabbit/library` your files, `~/grabbit/library.db` tags, app names and your effect presets,
 `~/grabbit/.thumbs` cached thumbnails (safe to delete).
 
 ## Playwright / other recordings
