@@ -147,24 +147,36 @@ class CropCommand(QtGui.QUndoCommand):
 class EffectCommand(QtGui.QUndoCommand):
     """Swap the picture for a retro version of it (or back). Effects never stack: each starts from the original."""
 
-    def __init__(self, scene, preset):
+    def __init__(self, scene, effect):
         super().__init__("Effect")
         self.scene = scene
-        self.old, self.old_raw = scene.base, scene.raw
+        self.old, self.old_raw, self.old_fx = scene.base, scene.raw, scene.fx
         original = scene.base if scene.raw is None else scene.raw
-        if preset:
-            from .effects.qimage import apply_to_image  # needs NumPy, so only loaded when used
+        if effect:
+            from .effects import settings  # needs NumPy, so only loaded when used
+            from .effects.qimage import apply_to_image
 
-            self.new, self.new_raw = apply_to_image(original, preset), original
+            self.new_fx = settings(effect)
+            self.new, self.new_raw = apply_to_image(original, self.new_fx), original
         else:
-            self.new, self.new_raw = original, None
+            self.new, self.new_raw, self.new_fx = original, None, None
+
+    def id(self):
+        return 7001
+
+    def mergeWith(self, other):
+        # a run of slider tweaks undoes in one step
+        if self.new_fx is None or other.new_fx is None:
+            return False
+        self.new, self.new_raw, self.new_fx = other.new, other.new_raw, other.new_fx
+        return True
 
     def redo(self):
-        self.scene.raw = self.new_raw
+        self.scene.fx, self.scene.raw = self.new_fx, self.new_raw
         self.scene.set_base(self.new)
 
     def undo(self):
-        self.scene.raw = self.old_raw
+        self.scene.fx, self.scene.raw = self.old_fx, self.old_raw
         self.scene.set_base(self.old)
 
 
@@ -730,6 +742,7 @@ class Scene(QtWidgets.QGraphicsScene):
         self.bg = None
         self.base = image
         self.raw = None  # the untouched picture, while an effect is on
+        self.fx = None  # and that effect's settings
         self._draft = None
         self._start = QPointF()
         self._snap = {}
@@ -1223,11 +1236,41 @@ class EditorWindow(QtWidgets.QMainWindow):
             ("Green monitor", "green"),
             ("Amber monitor", "amber"),
             ("Adventure (16 colors)", "adventure"),
+            ("Red bars", "redbars"),
+            ("Green bars", "greenbars"),
         ):
             act = menu.addAction(label)
             act.triggered.connect(lambda _checked=False, p=preset: self.set_effect(p))
         b.setMenu(menu)
+        self.fx_panel = None
+        self.canvas.base_changed.connect(self._sync_effect_panel)
         return b
+
+    def _sync_effect_panel(self):
+        fx = self.canvas.fx
+        if fx is None:
+            if self.fx_panel:
+                self.fx_panel.hide()
+            return
+        if self.fx_panel is None:
+            from .effects.panel import EffectPanel
+
+            self.fx_panel = EffectPanel(self)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.fx_panel)
+            # wait for the slider to settle a moment, so dragging stays smooth
+            self.fx_timer = QtCore.QTimer(self)
+            self.fx_timer.setSingleShot(True)
+            self.fx_timer.setInterval(80)
+            self.fx_timer.timeout.connect(lambda: self.set_effect(self.fx_pending))
+            self.fx_panel.changed.connect(self._queue_effect)
+        if self.fx_panel.values != fx:
+            self.fx_timer.stop()
+            self.fx_panel.load(fx)
+        self.fx_panel.show()
+
+    def _queue_effect(self, values):
+        self.fx_pending = values
+        self.fx_timer.start()
 
     def set_effect(self, preset):
         if preset is None and self.canvas.raw is None:

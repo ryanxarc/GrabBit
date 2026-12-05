@@ -1,23 +1,39 @@
 """Retro picture effects. Pure NumPy on RGB arrays (height, width, 3), no Qt, so the image editor,
 the video exporter and the command line can all share them."""
-from .pixel import pixelate
+from .bars import COLOR_NAMES, bars
+from .pixel import EGA, pixelate
 from .screens import SCREENS, phosphor
 
+_PIXELS = {"mode": "pixels", "columns": 160, "outline": 60, "screen": None}
+_BARS = {"mode": "bars", "rows": 50, "shadows": 0, "screen": None}
 PRESETS = {
-    "adventure": {"palette": "ega", "columns": 160, "outline": 60, "shadows": 0, "screen": None},
-    "amber": {"palette": "mono", "columns": 160, "outline": 60, "shadows": 20, "screen": "amber"},
-    "green": {"palette": "mono", "columns": 160, "outline": 60, "shadows": 20, "screen": "green"},
+    "adventure": {**_PIXELS, "palette": "ega", "shadows": 0},
+    "amber": {**_PIXELS, "palette": "mono", "shadows": 20, "screen": "amber"},
+    "green": {**_PIXELS, "palette": "mono", "shadows": 20, "screen": "green"},
+    "redbars": {**_BARS, "fg": 12, "bg": 1},
+    "greenbars": {**_BARS, "fg": 10, "bg": 0},
 }
 
 
-def output_size(width, height, columns):
+def settings(effect):
+    """A preset name, or a settings dict of your own, as a dict."""
+    return dict(PRESETS[effect] if isinstance(effect, str) else effect)
+
+
+def output_size(width, height, effect):
     """(w, h) of the small picture the effect works on."""
-    w = columns * 2
+    s = settings(effect)
+    if s["mode"] == "bars":
+        return max(1, round(s["rows"] * 2 * width / height)), s["rows"] * 2
+    w = s["columns"] * 2
     return w, max(1, round(w * height / width))
 
 
-def apply(small, preset):
-    """Run a preset on a frame already scaled to output_size(); returns the picture 4x larger."""
-    p = PRESETS[preset]
-    big = pixelate(small, p["palette"], p["outline"], p["shadows"]).repeat(4, axis=0).repeat(4, axis=1)
-    return phosphor(big, SCREENS[p["screen"]]) if p["screen"] else big
+def apply(small, effect):
+    """Run an effect on a frame already scaled to output_size(); returns the finished, bigger picture."""
+    s = settings(effect)
+    if s["mode"] == "bars":
+        big = bars(small, s["fg"], s["bg"], s["shadows"])
+    else:
+        big = pixelate(small, s["palette"], s["outline"], s["shadows"]).repeat(4, axis=0).repeat(4, axis=1)
+    return phosphor(big, SCREENS[s["screen"]]) if s["screen"] else big

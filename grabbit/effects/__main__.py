@@ -30,7 +30,7 @@ def main(argv=None):
     size = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                 "-of", "csv=p=0:s=x", a.source]).decode().split()[0]
     width, height = (int(n) for n in size.split("x")[:2])
-    w, h = output_size(width, height, PRESETS[a.preset]["columns"])
+    w, h = output_size(width, height, a.preset)
     seek = ["-ss", str(a.at)] if a.at else []
     raw = run(["ffmpeg", "-v", "error", *seek, "-i", a.source, "-frames:v", "1",
                "-vf", f"scale={w}:{h}:flags=bilinear", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
