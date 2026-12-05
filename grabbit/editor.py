@@ -10,8 +10,8 @@ from dataclasses import dataclass
 
 from . import __version__
 from . import config
-from .looks import MENU
 from .icons import app_icon, tool_icon
+from .lookpanel import LookPanel
 from .qt import QtCore, QtGui, QtWidgets, Qt, Signal
 
 QPointF = QtCore.QPointF
@@ -1229,41 +1229,44 @@ class EditorWindow(QtWidgets.QMainWindow):
     def _effects_button(self):
         b = QtWidgets.QToolButton()
         b.setText("✨ Effects")
-        b.setToolTip("Turn the picture retro. Your arrows and text stay on top.")
-        b.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu = QtWidgets.QMenu(b)
-        for label, preset in (("Original", None), *MENU):
-            act = menu.addAction(label)
-            act.triggered.connect(lambda _checked=False, p=preset: self.set_effect(p))
-        b.setMenu(menu)
-        self.fx_panel = None
+        b.setToolTip("Show or hide the retro effects panel. Your arrows and text stay on top.")
+        b.setCheckable(True)
+        b.toggled.connect(self._show_effects)
+        self.fx_dock = None
         self.canvas.base_changed.connect(self._sync_effect_panel)
         return b
 
-    def _sync_effect_panel(self):
-        fx = self.canvas.fx
-        if fx is None:
-            if self.fx_panel:
-                self.fx_panel.hide()
-            return
-        if self.fx_panel is None:
-            from .effects.panel import EffectPanel
-
-            self.fx_panel = EffectPanel(self)
-            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.fx_panel)
-            # wait for the slider to settle a moment, so dragging stays smooth
+    def _show_effects(self, on):
+        if self.fx_dock is None:
+            if not on:
+                return
+            self.fx_panel = LookPanel()
+            self.fx_pending = None
+            # wait for a slider to settle a moment, so dragging stays smooth
             self.fx_timer = QtCore.QTimer(self)
             self.fx_timer.setSingleShot(True)
             self.fx_timer.setInterval(80)
             self.fx_timer.timeout.connect(lambda: self.set_effect(self.fx_pending))
             self.fx_panel.changed.connect(self._queue_effect)
-        if self.fx_panel.values != fx:
-            self.fx_timer.stop()
-            self.fx_panel.load(fx)
-        self.fx_panel.show()
+            scroll = QtWidgets.QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+            scroll.setMinimumWidth(300)
+            scroll.setWidget(self.fx_panel)
+            self.fx_dock = QtWidgets.QDockWidget("Effects", self)
+            self.fx_dock.setFeatures(QtWidgets.QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+            self.fx_dock.setWidget(scroll)
+            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.fx_dock)
+            self.fx_panel.load(self.canvas.fx)
+        self.fx_dock.setVisible(on)
 
-    def _queue_effect(self, values):
-        self.fx_pending = values
+    def _sync_effect_panel(self):
+        """After undo or redo, make the panel show what the picture shows."""
+        if self.fx_dock is not None and self.fx_panel.fx != self.canvas.fx and not self.fx_timer.isActive():
+            self.fx_panel.load(self.canvas.fx)
+
+    def _queue_effect(self, fx, _fps):
+        self.fx_pending = fx
         self.fx_timer.start()
 
     def set_effect(self, preset):
@@ -1273,6 +1276,7 @@ class EditorWindow(QtWidgets.QMainWindow):
             command = EffectCommand(self.canvas, preset)
         except ImportError:
             QtWidgets.QMessageBox.warning(self, "Grabbit", "Effects need NumPy:\n\nsudo apt install python3-numpy")
+            self.fx_panel.load(self.canvas.fx)
             return
         self.canvas.undo.push(command)
 

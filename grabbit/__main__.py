@@ -48,7 +48,10 @@ def main(argv=None):
     if cmds in (["stop"], ["quit"]):
         return 0  # nothing running, nothing to do
 
+    from . import theme
     from .app import Controller
+
+    theme.apply(qt_app)
 
     ctl = Controller(qt_app)
     if args.tray and ctl.tray is not None:

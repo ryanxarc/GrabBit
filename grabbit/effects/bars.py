@@ -1,11 +1,9 @@
 """DOS bars: two colors only, and the brighter the cell, the wider its vertical bar."""
 import numpy as np
 
-from .pixel import EGA
+from ..looks import EGA
 from .tone import LUMA, levels, tone
 
-COLOR_NAMES = ["black", "blue", "green", "cyan", "red", "magenta", "brown", "light gray", "dark gray", "light blue",
-               "light green", "light cyan", "light red", "light magenta", "yellow", "white"]
 CELL = 8  # a cell is 8 wide; each half of it is 8 tall
 
 

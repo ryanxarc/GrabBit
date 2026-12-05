@@ -1,13 +1,9 @@
 """Dithered pixel art: the 16 DOS colors, or four grays for the one-color monitors."""
 import numpy as np
 
+from ..looks import EGA
 from .tone import LUMA, levels, smooth, tone
 
-EGA = [
-    (0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170), (170, 0, 0), (170, 0, 170), (170, 85, 0), (170, 170, 170),
-    (85, 85, 85), (85, 85, 255), (85, 255, 85), (85, 255, 255), (255, 85, 85), (255, 85, 255), (255, 255, 85),
-    (255, 255, 255),
-]
 PALETTES = {"ega": EGA, "mono": [(0, 0, 0), (85, 85, 85), (170, 170, 170), (255, 255, 255)]}
 # ordered dither: a fixed pattern, so it holds still between frames
 BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32) + 0.5) / 16 - 0.5

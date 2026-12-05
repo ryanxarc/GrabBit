@@ -1,18 +1,9 @@
 """Retro picture effects. Pure NumPy on RGB arrays (height, width, 3), no Qt, so the image editor,
 the video exporter and the command line can all share them."""
-from .bars import COLOR_NAMES, bars
-from .pixel import EGA, pixelate
+from ..looks import COLOR_NAMES, EGA, PRESETS
+from .bars import bars
+from .pixel import pixelate
 from .screens import SCREENS, phosphor
-
-_PIXELS = {"mode": "pixels", "columns": 160, "outline": 60, "screen": None}
-_BARS = {"mode": "bars", "rows": 50, "shadows": 0, "screen": None}
-PRESETS = {
-    "adventure": {**_PIXELS, "palette": "ega", "shadows": 0},
-    "amber": {**_PIXELS, "palette": "mono", "shadows": 20, "screen": "amber"},
-    "green": {**_PIXELS, "palette": "mono", "shadows": 20, "screen": "green"},
-    "redbars": {**_BARS, "fg": 12, "bg": 1},
-    "greenbars": {**_BARS, "fg": 10, "bg": 0},
-}
 
 
 def settings(effect):

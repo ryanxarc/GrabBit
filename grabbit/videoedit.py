@@ -12,7 +12,7 @@ import tempfile
 from dataclasses import dataclass
 
 from . import config
-from .looks import MENU
+from .lookpanel import LookPanel
 from .icons import app_icon
 from .libraryui import probe_video
 from .qt import QtCore, QtGui, QtWidgets, Qt, Signal
@@ -387,6 +387,7 @@ class VideoEditor(QtWidgets.QWidget):
         self._tmp = []
         self._cancelled = False
         self.fx = None  # retro effect settings, or None
+        self.fx_fps = 0  # frame rate that goes with it; 0 = smooth
         self._stage2 = None  # arguments of the effect pass that follows the normal export
         self._play_fps = PLAY_FPS
         self._build_ui()
@@ -466,31 +467,9 @@ class VideoEditor(QtWidgets.QWidget):
         root.addWidget(scroll)
 
         # ---- retro effects
-        fbox = QtWidgets.QGroupBox("Retro effect")
-        fv = QtWidgets.QVBoxLayout(fbox)
-        self.fx_pick = QtWidgets.QComboBox()
-        self.fx_pick.setToolTip("Pick a look. Scrub or play to preview it; Export bakes it in and keeps the sound.")
-        self.fx_pick.addItem("None", None)
-        for label, key in MENU:
-            self.fx_pick.addItem(label, key)
-        fv.addWidget(self.fx_pick)
-        self.fx_more = QtWidgets.QWidget()
-        mv = QtWidgets.QVBoxLayout(self.fx_more)
-        mv.setContentsMargins(0, 0, 0, 0)
-        rate = QtWidgets.QFormLayout()
-        self.fx_rate = QtWidgets.QComboBox()
-        self.fx_rate.setToolTip("Lower numbers give the jerky motion of an old game.")
-        for label, value in (("smooth", 0), ("15", 15), ("12", 12), ("8 (old game)", 8),
-                             ("5 (struggling PC)", 5), ("3 (slideshow)", 3)):
-            self.fx_rate.addItem(label, value)
-        self.fx_rate.currentIndexChanged.connect(lambda _i: self._fx_rate_changed())
-        rate.addRow("Frame rate", self.fx_rate)
-        mv.addLayout(rate)
-        self.fx_controls = None  # built the first time a look is picked
-        fv.addWidget(self.fx_more)
-        self.fx_more.hide()
-        self.fx_pick.currentIndexChanged.connect(lambda _i: self._fx_picked())
-        side.addWidget(fbox)
+        self.looks = LookPanel(video=True)
+        self.looks.changed.connect(self._fx_changed)
+        side.addWidget(self.looks)
 
         # ---- element list
         box = QtWidgets.QGroupBox("Elements on the video")
@@ -680,34 +659,19 @@ class VideoEditor(QtWidgets.QWidget):
         self._update_labels()
 
     # ------------------------------------------------------------ retro effect
-    def _fx_picked(self):
-        key = self.fx_pick.currentData()
-        if key:
+    def _fx_changed(self, fx, fps):
+        if fx:
             try:
-                from .effects import settings
-                from .effects.panel import EffectControls
+                from .effects import apply  # noqa: F401  (checks NumPy is there)
             except ImportError:
-                self.fx_pick.setCurrentIndex(0)
+                self.looks.load(None)
                 self._warn("Effects need NumPy:\n\nsudo apt install python3-numpy")
                 return
-            self.fx = settings(key)
-            if self.fx_controls is None:
-                self.fx_controls = EffectControls()
-                self.fx_controls.changed.connect(self._fx_tweaked)
-                self.fx_more.layout().addWidget(self.fx_controls)
-            self.fx_controls.load(self.fx)
-        else:
-            self.fx = None
-        self.fx_more.setVisible(self.fx is not None)
-        self._redraw()
-
-    def _fx_tweaked(self, values):
-        self.fx = values
-        self._redraw()
-
-    def _fx_rate_changed(self):
-        if self._play is not None:
+        before = self.fx_fps if self.fx else 0
+        self.fx, self.fx_fps = fx, fps
+        if self._play is not None and (fps if fx else 0) != before:
             self._stop_play()
+        self._redraw()
 
     # ------------------------------------------------------------ elements
     def _canvas_h(self):
@@ -1143,7 +1107,7 @@ class VideoEditor(QtWidgets.QWidget):
         ph = max(2, int(round(pw * self.h / self.w)) // 2 * 2)
         self._pw, self._ph = pw, ph
         self._play_t0, self._play_n = t0, 0
-        self._play_fps = (self.fx is not None and self.fx_rate.currentData()) or PLAY_FPS
+        self._play_fps = (self.fx is not None and self.fx_fps) or PLAY_FPS
         self._play_buf = bytearray()
         p = QtCore.QProcess(self)
         self._play = p
@@ -1294,7 +1258,7 @@ class VideoEditor(QtWidgets.QWidget):
             os.close(fd)
             self._tmp.append(first)
             self._stage2 = ["-m", "grabbit.effects.video", first, dst, "--settings", json.dumps(self.fx),
-                            "--fps", str(self.fx_rate.currentData()), "--height", str(out_height),
+                            "--fps", str(self.fx_fps), "--height", str(out_height),
                             "--gif-width", str(config.get("gif_width"))]
             quality, out_height = "high", 0
         args = build_edit_args(

@@ -27,7 +27,7 @@ DEFAULTS = {
     "system_audio": False,
     "microphone": False,
     "cursor": True,
-    "stay_in_tray": False,  # keep running in the tray when every window is closed
+    "stay_in_tray": True,  # keep running in the tray when every window is closed
 }
 
 
