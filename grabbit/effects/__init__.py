@@ -29,11 +29,11 @@ def output_size(width, height, effect):
     return w, max(1, round(w * height / width))
 
 
-def apply(small, effect):
+def apply(small, effect, light=None):
     """Run an effect on a frame already scaled to output_size(); returns the finished, bigger picture."""
     s = settings(effect)
     if s["mode"] == "bars":
-        big = bars(small, s["fg"], s["bg"], s["shadows"])
+        big = bars(small, s["fg"], s["bg"], s["shadows"], light)
     else:
-        big = pixelate(small, s["palette"], s["outline"], s["shadows"]).repeat(4, axis=0).repeat(4, axis=1)
+        big = pixelate(small, s["palette"], s["outline"], s["shadows"], light).repeat(4, axis=0).repeat(4, axis=1)
     return phosphor(big, SCREENS[s["screen"]]) if s["screen"] else big

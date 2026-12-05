@@ -15,17 +15,15 @@ CHOICES = (
 )
 
 
-class EffectPanel(QtWidgets.QDockWidget):
+class EffectControls(QtWidgets.QWidget):
     changed = Signal(object)  # the new settings
 
     def __init__(self, parent=None):
-        super().__init__("Adjust effect", parent)
-        self.setFeatures(QtWidgets.QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        super().__init__(parent)
         self.values = None
         self._loading = False
-        body = QtWidgets.QWidget()
-        body.setMinimumWidth(230)
-        form = QtWidgets.QVBoxLayout(body)
+        self.setMinimumWidth(230)
+        form = QtWidgets.QVBoxLayout(self)
         self.rows = {}
         for key, label, lo, hi, tip in SLIDERS:
             w = QtWidgets.QSlider(Qt.Orientation.Horizontal)
@@ -45,7 +43,6 @@ class EffectPanel(QtWidgets.QDockWidget):
             self._row(form, key, label, tip, w)
             w.currentIndexChanged.connect(lambda _i, k=key, box=w: self._set(k, box.currentData()))
         form.addStretch(1)
-        self.setWidget(body)
 
     def _row(self, form, key, label, tip, widget):
         box = QtWidgets.QWidget()
@@ -88,3 +85,19 @@ class EffectPanel(QtWidgets.QDockWidget):
             return
         self.values[key] = value
         self.changed.emit(dict(self.values))
+
+
+class EffectPanel(QtWidgets.QDockWidget):
+    """The same controls docked at the side of the picture editor."""
+
+    def __init__(self, parent=None):
+        super().__init__("Adjust effect", parent)
+        self.setFeatures(QtWidgets.QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        self.controls = EffectControls()
+        self.changed = self.controls.changed
+        self.load = self.controls.load
+        self.setWidget(self.controls)
+
+    @property
+    def values(self):
+        return self.controls.values

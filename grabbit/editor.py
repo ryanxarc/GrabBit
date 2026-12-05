@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from . import __version__
 from . import config
+from .looks import MENU
 from .icons import app_icon, tool_icon
 from .qt import QtCore, QtGui, QtWidgets, Qt, Signal
 
@@ -1231,14 +1232,7 @@ class EditorWindow(QtWidgets.QMainWindow):
         b.setToolTip("Turn the picture retro. Your arrows and text stay on top.")
         b.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QtWidgets.QMenu(b)
-        for label, preset in (
-            ("Original", None),
-            ("Green monitor", "green"),
-            ("Amber monitor", "amber"),
-            ("Adventure (16 colors)", "adventure"),
-            ("Red bars", "redbars"),
-            ("Green bars", "greenbars"),
-        ):
+        for label, preset in (("Original", None), *MENU):
             act = menu.addAction(label)
             act.triggered.connect(lambda _checked=False, p=preset: self.set_effect(p))
         b.setMenu(menu)
